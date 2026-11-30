@@ -10,6 +10,10 @@
     {"name": "CBS Sports NBA",  "sport": "nba",    "url": "https://www.cbssports.com/rss/headlines/nba/"},
     {"name": "BBC Football",    "sport": "soccer", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml"},
 
+    {"name": "RotoWire NBA",    "sport": "nba",    "url": "https://www.rotowire.com/rss/news.php?sport=NBA", "cache_seconds": 120},
+    {"name": "RotoWire NFL",    "sport": "nfl",    "url": "https://www.rotowire.com/rss/news.php?sport=NFL", "cache_seconds": 120},
+    {"name": "RotoWire NHL",    "sport": "nhl",    "url": "https://www.rotowire.com/rss/news.php?sport=NHL", "cache_seconds": 120},
+
     {"name": "FotMob",          "sport": "soccer", "type": "json", "url": "https://www.fotmob.com/topnews/feed", "link_base": "https://www.fotmob.com/"},
 
     {"name": "Real NBA",        "sport": "nba",    "type": "realapp", "url": "https://www.realapp.com/nba",    "cache_seconds": 180},

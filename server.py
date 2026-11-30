@@ -45,6 +45,9 @@ INJURY_PATTERN = re.compile(
     r"back (spasms|tightness)|illness|sprain(ed)?|strain(ed)?|fracture[ds]?|"
     r"torn|surgery|(injured|IL|IR) list|injured reserve|placed on (the )?(IR|IL)|"
     r"activated|return(s|ing)? from|cleared to (play|return)|load management|"
+    r"expected to return|won't return|active for|not expected to play|listed as (out|questionable|doubtful|probable)|"
+    r"limited (in )?practice|did not practice|DNP|will rest|resting|getting .{0,30}examined|"
+    r"out (for )?(tonight|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|"
     r"will not play|won't play|(to|will) miss|miss(es|ing)? (the |\w+ )?"
     r"(game|games|week|weeks|season|match|matches))\b",
     re.IGNORECASE,
@@ -55,7 +58,7 @@ INJURY_PATTERN = re.compile(
 STRONG_INJURY_PATTERN = re.compile(
     r"\b(ruled out|questionable|doubtful|day-to-day|game-time decision|"
     r"injured reserve|(injured|IL|IR) list|placed on (the )?(IR|IL)|out indefinitely|"
-    r"will not play|won't play|(to|will) miss)\b",
+    r"will not play|won't play|(to|will) miss|expected to return|not expected to play|listed as (out|questionable|doubtful))\b",
     re.IGNORECASE,
 )
 
@@ -78,7 +81,7 @@ REALAPP_SKIP = re.compile(r"\bTurns \d{1,2}\b|^.{2,60} (@|vs\.?|v) .{2,60}$", re
 mcp = MCPServer(
     name="sports-news",
     instructions=(
-        "Live sports headlines from RSS feeds, FotMob and Real (realapp.com). Use get_latest_news for what's new, "
+        "Live sports headlines from RSS feeds, RotoWire player news, FotMob and Real (realapp.com). Use get_latest_news for what's new, "
         "get_injury_news for injury/lineup updates (useful for player props), and "
         "search_news to find a specific player, team or topic."
     ),
@@ -127,8 +130,11 @@ def _item(feed: dict, title: str, summary: str, link: str, ts: float | None, dat
 
 def _sport_for(link: str, default: str) -> str:
     try:
-        parts = [p for p in urlparse(link).path.lower().split("/") if p][:2]
+        u = urlparse(link)
+        parts = [p for p in u.path.lower().split("/") if p][:2]
     except Exception:
+        return default
+    if u.netloc.endswith("rotowire.com"):  # RotoWire uses /football/ for the NFL
         return default
     for p in parts:
         if p in URL_SPORT_SEGMENTS:
@@ -161,13 +167,38 @@ def _fix_flat_timestamps(items: list[dict], now: float) -> None:
 
 # ---------- RSS / Atom ----------
 
+_US_TZ = {"PST": -8, "PDT": -7, "MST": -7, "MDT": -6, "CST": -6, "CDT": -5, "EST": -5, "EDT": -4,
+          "GMT": 0, "UTC": 0}
+
+
+def _parse_ampm_date(s: str) -> float | None:
+    """RotoWire writes pubDate as 'Sun, 29 Nov 2026 8:44:00 PM PST' (not RFC 822)."""
+    m = re.match(r"\s*(?:\w{3},\s*)?(\d{1,2} \w{3} \d{4} \d{1,2}:\d{2}(?::\d{2})? [AP]M)\s*([A-Z]{3})?", s or "")
+    if not m:
+        return None
+    for fmt in ("%d %b %Y %I:%M:%S %p", "%d %b %Y %I:%M %p"):
+        try:
+            dt = datetime.strptime(m.group(1), fmt)
+            break
+        except ValueError:
+            dt = None
+    if dt is None:
+        return None
+    offset = _US_TZ.get(m.group(2) or "UTC", 0)
+    return dt.replace(tzinfo=timezone.utc).timestamp() - offset * 3600
+
+
 def parse_rss(feed: dict, body: bytes, now: float) -> list[dict]:
     parsed = feedparser.parse(body)
     items = []
     for e in parsed.entries:
+        raw = e.get("published") or e.get("updated") or ""
         st = e.get("published_parsed") or e.get("updated_parsed")
-        items.append(_item(feed, e.get("title", ""), e.get("summary", ""), e.get("link", ""),
-                           timegm(st) if st else None))
+        # feedparser misreads "8:44:00 PM" as 08:44, so AM/PM dates get our own parser first.
+        ts = _parse_ampm_date(raw) if re.search(r"\d [AP]M\b", raw) else None
+        if ts is None and st:
+            ts = timegm(st)
+        items.append(_item(feed, e.get("title", ""), e.get("summary", ""), e.get("link", ""), ts))
     _fix_flat_timestamps(items, now)
     return items
 
